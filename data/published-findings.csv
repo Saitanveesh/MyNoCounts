@@ -1,0 +1,4 @@
+source,measure,numerator,denominator,reported_percent,scope
+Morel_et_al_2026,TCF_implementation,576,4482,12.85,downloaded_apps
+Morel_et_al_2026,AAID_after_refuse_all,364,550,66.2,passive_stage
+Morel_et_al_2026,AAID_during_banner_interaction,284,513,55.3,active_stage

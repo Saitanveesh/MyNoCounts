@@ -1,0 +1,2 @@
+# Project instructions
+Maintain the distinction between published research, proposed functionality and measured results. No fabricated metrics or claims of legal violations. Scope to user-authorized local metadata observation; no secret collection, payload interception or security-control bypass. Keep docs/STATE.md current. Check competition rules and dependencies' licenses before implementing; do not claim third-party code as original. Keep the README readable for judges.
