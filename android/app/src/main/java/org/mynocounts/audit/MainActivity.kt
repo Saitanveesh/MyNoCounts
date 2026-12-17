@@ -25,6 +25,9 @@ class MainActivity:Activity(){
     private var pendingState=""
     private var pendingScenario=""
     private var export=""
+    private var flowPackage=""
+    private var flowState=""
+    private var flowScenario=""
     private val recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=16f):TextView=TextView(this).apply{text=s;textSize=size;setTextColor(Color.rgb(27,40,52));setPadding(0,dp(8),0,dp(8))}
@@ -60,11 +63,19 @@ class MainActivity:Activity(){
         })
         root.addView(button("Open selected app"){packages.getOrNull(picker.selectedItemPosition)?.let{packageManager.getLaunchIntentForPackage(it)?.let{v->startActivity(v)}}})
         root.addView(button("Stop observation"){startService(Intent(this,AuditVpn::class.java).setAction(AuditVpn.STOP));toast("Stopping observation")})
-        root.addView(label("04  Findings",20f))
+        root.addView(label("04  Connection analysis",20f))
+        root.addView(label("Optional: import an authorized PCAPdroid connection CSV for this app and consent state. Stop live DNS capture first. Only connection metadata is retained; no packet payload or URL. Use a fresh, app-filtered capture with the same actions for each state.",14f))
+        root.addView(button("Import connection CSV"){
+            val p=packages.getOrNull(picker.selectedItemPosition)
+            if(p==null||!confirm.isChecked||scenario.text.isBlank()||AuditVpn.running){toast("Stop observation, select app, enter scenario and confirm consent.");return@button}
+            flowPackage=p;flowState=choice.selectedItem.toString();flowScenario=scenario.text.toString().trim()
+            android.app.AlertDialog.Builder(this).setTitle("Confirm capture source").setMessage("I exported a fresh, unfiltered connection list for the selected app and the confirmed consent state, with no TLS decryption. I understand that completeness cannot be verified.").setNegativeButton("Cancel",null).setPositiveButton("Import"){_,_->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),13)}.show()
+        })
+        root.addView(label("05  Findings",20f))
         root.addView(button("Refresh evidence"){refresh()})
         report=label("",14f).apply{setTextIsSelectable(true)};root.addView(report)
-        root.addView(button("Export local JSON report"){refresh();export=org.json.JSONObject().put("schema",1).put("captureScope","IPv4 UDP DNS only").put("sessions",Store.all(this)).put("selectedAppFindings",report.text.toString()).toString(2);startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"mynocounts-audit.json"),12)})
-        root.addView(button("Delete all local observations"){if(AuditVpn.running)toast("Stop first") else android.app.AlertDialog.Builder(this).setMessage("Delete all stored audit sessions?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->Store.clear(this);refresh()}.show()})
+        root.addView(button("Export local JSON report"){refresh();export=org.json.JSONObject().put("schema",1).put("captureScope","IPv4 UDP DNS only").put("sessions",Store.all(this)).put("connectionImports",FlowStore.all(this)).put("selectedAppFindings",report.text.toString()).toString(2);startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"mynocounts-audit.json"),12)})
+        root.addView(button("Delete all local observations"){if(AuditVpn.running)toast("Stop first") else android.app.AlertDialog.Builder(this).setMessage("Delete all stored audit sessions?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->Store.clear(this);FlowStore.clear(this);refresh()}.show()})
         picker.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
             override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){confirm.isChecked=false;refresh()}
             override fun onNothingSelected(parent:AdapterView<*>?){}
@@ -91,6 +102,18 @@ class MainActivity:Activity(){
                     confirm.isChecked=false
                 }.addOnFailureListener{ocr.text="OCR failed; manual confirmation required."}
             }catch(_:Exception){ocr.text="Unable to read screenshot."}}
+            13->data?.data?.let{uri->
+                val p=flowPackage;val state=flowState;val scene=flowScenario
+                if(p.isBlank()){toast("Import context lost; choose app and consent again.");return}
+                Thread {
+                    try {
+                        val input=contentResolver.openInputStream(uri) ?: error("Cannot open file")
+                        val parsed=input.bufferedReader(Charsets.UTF_8).use{FlowCsv.parse(it,p)}
+                        FlowStore.add(this,p,state,scene,parsed)
+                        runOnUiThread{confirm.isChecked=false;refresh();toast("Connection metadata imported")}
+                    }catch(e:Exception){runOnUiThread{toast("Import rejected: "+(e.message ?: "invalid CSV"))}}
+                }.start()
+            }
             12->data?.data?.let{uri->try{contentResolver.openOutputStream(uri)?.use{it.write(export.toByteArray())};toast("Report exported")}catch(_:Exception){toast("Export failed")}}
         }
     }
@@ -124,6 +147,7 @@ class MainActivity:Activity(){
             for(k in (r.keys().asSequence().toSet()+t.keys().asSequence().toSet()).sorted())sb.append(k+": "+r.optInt(k)+" / "+t.optInt(k)+"\n")
             sb.append("Unequal time windows, caching and DNS coverage limit interpretation.")
         }else sb.append("Insufficient evidence for paired comparison. Complete accepted and rejected sessions with the same scenario and no reported errors.")
+        sb.append("\n\n"+FlowStore.findings(this,pkg))
         report.text=sb.toString()
     }
     override fun onDestroy(){recognizer.close();super.onDestroy()}
