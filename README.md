@@ -88,4 +88,4 @@ A tracker-domain connection is not proof of personal-data disclosure, tracking p
 - [Evaluation and demonstration protocol](evaluation/protocol.md)
 - [Project state and scope](docs/STATE.md)
 
-**Status:** Round 1 idea proposal. All architecture and implementation plans are proposed; no working application or experimental results are claimed.
+**Round 2 development:** [Android prototype source and device demo instructions](android/README.md). Native application, limited DNS observation service, consent OCR, paired-session comparison and controlled fixture are implemented in source. APK build and physical-device validation are separate gates; full traffic observation and third-party tracker classification are not implemented. The original Round 1 research figures above are not product measurements.

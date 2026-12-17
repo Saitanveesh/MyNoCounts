@@ -34,12 +34,17 @@ class FixtureActivity:Activity(){
     }
     private fun send(name:String):String{
         return try{
+            val cm=getSystemService(android.net.ConnectivityManager::class.java)
+            val net=cm.activeNetwork
+            val caps=net?.let{cm.getNetworkCapabilities(it)}
+            val links=net?.let{cm.getLinkProperties(it)}
+            if(caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)!=true || links?.dnsServers?.none{it.hostAddress=="10.77.0.2"}!=false) return "Not sent; start MyNoCounts scoped VPN first"
             val bytes=ByteArrayOutputStream(); val d=DataOutputStream(bytes); val id=SecureRandom().nextInt(65536)
             d.writeShort(id);d.writeShort(0x100);d.writeShort(1);d.writeShort(0);d.writeShort(0);d.writeShort(0)
             for(label in name.split(".")){d.writeByte(label.length);d.write(label.toByteArray(Charsets.US_ASCII))}
             d.writeByte(0);d.writeShort(1);d.writeShort(1)
             DatagramSocket().use{s->
-                s.soTimeout=2000;s.connect(InetAddress.getByName("10.77.0.2"),53)
+                net!!.bindSocket(s);s.soTimeout=2000;s.connect(InetAddress.getByName("10.77.0.2"),53)
                 val q=bytes.toByteArray();s.send(DatagramPacket(q,q.size))
                 val buf=ByteArray(512);val p=DatagramPacket(buf,buf.size);s.receive(p)
                 if(p.length>=12 && ((buf[0].toInt() and 255)*256+(buf[1].toInt() and 255))==id) "Sent; local DNS response received" else "Sent; invalid response"

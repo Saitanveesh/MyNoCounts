@@ -33,6 +33,10 @@ class MainActivity:Activity(){
         super.onCreate(b)
         root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(22),dp(24),dp(22),dp(24));setBackgroundColor(Color.WHITE)}
         setContentView(ScrollView(this).apply{addView(root)})
+        root.setOnApplyWindowInsetsListener { v,insets ->
+            if(android.os.Build.VERSION.SDK_INT>=30){val bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(22)+bars.left,dp(24)+bars.top,dp(22)+bars.right,dp(24)+bars.bottom)}
+            insets
+        }
         root.addView(label("MyNoCounts",32f).apply{setTypeface(null,Typeface.BOLD)})
         root.addView(label("Independent mobile privacy auditing"))
         root.addView(label("01  Select an application",20f))
@@ -59,8 +63,12 @@ class MainActivity:Activity(){
         root.addView(label("04  Findings",20f))
         root.addView(button("Refresh evidence"){refresh()})
         report=label("",14f).apply{setTextIsSelectable(true)};root.addView(report)
-        root.addView(button("Export local JSON report"){export=Store.all(this).toString(2);startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"mynocounts-audit.json"),12)})
+        root.addView(button("Export local JSON report"){refresh();export=org.json.JSONObject().put("schema",1).put("captureScope","IPv4 UDP DNS only").put("sessions",Store.all(this)).put("selectedAppFindings",report.text.toString()).toString(2);startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"mynocounts-audit.json"),12)})
         root.addView(button("Delete all local observations"){if(AuditVpn.running)toast("Stop first") else android.app.AlertDialog.Builder(this).setMessage("Delete all stored audit sessions?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->Store.clear(this);refresh()}.show()})
+        picker.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long){confirm.isChecked=false;refresh()}
+            override fun onNothingSelected(parent:AdapterView<*>?){}
+        }
         refresh()
     }
     private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
@@ -107,6 +115,7 @@ class MainActivity:Activity(){
             val rd=rejected.optLong("end")-rejected.optLong("start");val ad=accepted.optLong("end")-accepted.optLong("start")
             sb.append("COMPARISON (same scenario label; user-confirmed)\n")
             sb.append("Rejected: "+rd/1000+"s | Accepted: "+ad/1000+"s\n")
+            if(kotlin.math.abs(rd-ad)>5000)sb.append("Warning: duration differs by more than five seconds. Repeat with matched windows.\n")
             val key=DnsWire.FIXTURE_DOMAIN
             if(pkg=="org.mynocounts.fixture" && r.optInt(key)>0) sb.append("Synthetic tracker query observed after rejection. Possible inconsistency in controlled fixture.\n")
             else if(pkg=="org.mynocounts.fixture")sb.append("Synthetic tracker query not observed after rejection within this window.\n")

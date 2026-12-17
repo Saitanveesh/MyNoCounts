@@ -13,15 +13,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class AuditVpn: VpnService() {
     companion object { @Volatile var running=false; const val STOP="stop" }
-    private var tun:ParcelFileDescriptor?=null
+    @Volatile private var tun:ParcelFileDescriptor?=null
     private var worker:Thread?=null
     private val active=AtomicBoolean(false)
     private var session=""
     override fun onStartCommand(intent:Intent?, flags:Int, startId:Int):Int {
         if(intent?.action==STOP){ finish("Stopped"); return START_NOT_STICKY }
         if(active.get()) return START_NOT_STICKY
-        session=intent?.getStringExtra("id") ?: return START_NOT_STICKY
-        val pkg=intent.getStringExtra("pkg") ?: return START_NOT_STICKY
+        val request=intent ?: return START_NOT_STICKY
+        session=request.getStringExtra("id") ?: return START_NOT_STICKY
+        val pkg=request.getStringExtra("pkg") ?: return START_NOT_STICKY
         val nm=getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("audit","Privacy observation",NotificationManager.IMPORTANCE_LOW))
         val stop=PendingIntent.getService(this,1,Intent(this,AuditVpn::class.java).setAction(STOP),PendingIntent.FLAG_IMMUTABLE)
@@ -44,18 +45,19 @@ class AuditVpn: VpnService() {
                 .establish() ?: throw IllegalStateException("VPN permission or interface unavailable")
             active.set(true); running=true; Store.status(this,session,"Observing")
             val descriptor=tun!!
+            val captureId=session
             worker=Thread {
                 try {
                     val input=FileInputStream(descriptor.fileDescriptor)
                     val output=FileOutputStream(descriptor.fileDescriptor)
                     val buf=ByteArray(65535)
-                    while(active.get()){
+                    while(active.get() && tun===descriptor){
                         val n=input.read(buf)
                         if(n<0) break
                         val q=DnsWire.parse(buf,n)
-                        if(q==null){ Store.error(this,session); continue }
-                        Store.event(this,session,q.name)
-                        val response=if(DnsWire.fixture(q.name)) DnsWire.error(q.dns,3) else try {
+                        if(q==null){ Store.error(this,captureId); continue }
+                        Store.event(this,captureId,q.name)
+                        val response=if(fixtureOnly && DnsWire.fixture(q.name)) DnsWire.error(q.dns,3) else try {
                             if(fixtureOnly || resolver==null || network==null) throw IllegalStateException("No upstream")
                             DatagramSocket().use { s ->
                                 check(protect(s)); network.bindSocket(s); s.soTimeout=1500
@@ -64,11 +66,11 @@ class AuditVpn: VpnService() {
                                 check(p.length>=12 && DnsWire.u16(data,0)==DnsWire.u16(q.dns,0))
                                 data.copyOf(p.length)
                             }
-                        } catch(e:Exception){ Store.error(this,session); DnsWire.error(q.dns,2) }
-                        if(active.get()) output.write(DnsWire.reply(q,response))
+                        } catch(e:Exception){ Store.error(this,captureId); DnsWire.error(q.dns,2) }
+                        if(active.get() && tun===descriptor) output.write(DnsWire.reply(q,response))
                     }
-                } catch(e:Exception){ if(active.get()) Store.error(this,session) }
-                finally { if(active.get()) android.os.Handler(mainLooper).post{finish("Capture ended unexpectedly")} }
+                } catch(e:Exception){ if(active.get() && tun===descriptor) Store.error(this,captureId) }
+                finally { if(active.get() && tun===descriptor) android.os.Handler(mainLooper).post{if(tun===descriptor) finish("Capture ended unexpectedly")} }
             }.apply { start() }
             android.os.Handler(mainLooper).postDelayed({ if(active.get() && tun===descriptor) finish("Time limit reached") },120000)
         }catch(e:Exception){finish("Capture failed: "+e.javaClass.simpleName)}
